@@ -1,5 +1,7 @@
 # Word flashcard vocabulary learner
 
+**English** · [繁體中文](README_zh_Hant.md)
+
 A terminal app for learning English words. You look a word up, keep it as a flashcard,
 and the app asks you about it again after 1, 2, 4, 7 and 14 days (a Leitner system)
 until you know it. Translations are in Traditional Chinese, written for Hong Kong
