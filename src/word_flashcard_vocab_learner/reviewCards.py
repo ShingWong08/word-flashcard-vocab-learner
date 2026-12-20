@@ -4,8 +4,8 @@ from collections.abc import Callable
 from datetime import date
 
 from word_flashcard_vocab_learner import (
+    fsrsScheduler,
     genAITutor,
-    leitnerScheduler,
     speechHelper,
     terminalDisplay,
 )
@@ -685,8 +685,8 @@ def reviewCards(
             queue.append((card, True))
 
         if updateSchedule:
-            leitnerScheduler.recordAnswer(card, isCorrect, today)
-            whenNext = leitnerScheduler.describeNextReview(card, today)
+            fsrsScheduler.recordAnswer(card, isCorrect, today)
+            whenNext = fsrsScheduler.describeNextReview(card, today)
             print(
                 ChatColor.paint(
                     f"Box {card.box} · next review {whenNext}", ChatColor.DARK_GRAY

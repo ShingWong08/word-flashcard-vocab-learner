@@ -43,6 +43,22 @@ def testPronounceReplaysCachedAudio(monkeypatch, tmp_path):
     assert played == [b"cached audio"]
 
 
+def testPronounceSavesAudioInTheAppFolder(monkeypatch, tmp_path):
+    pytest.importorskip("elevenlabs.play")
+    from word_flashcard_vocab_learner import textToSpeech
+
+    calls = []
+    monkeypatch.setattr(
+        textToSpeech,
+        "textToSpeech",
+        lambda text, **options: calls.append(options["outputDir"]),
+    )
+
+    speechHelper.pronounce("cat")
+
+    assert calls == [str(tmp_path / ".word_flashcard" / "audio_cache" / "words")]
+
+
 def testPronounceGeneratesAudioTheFirstTime(monkeypatch, tmp_path):
     pytest.importorskip("elevenlabs.play")
     from word_flashcard_vocab_learner import textToSpeech

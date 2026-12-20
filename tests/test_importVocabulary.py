@@ -1,4 +1,4 @@
-import importlib.util
+import sys
 
 import pytest
 
@@ -60,6 +60,17 @@ def makePDF(path, pageTexts):
     path.write_bytes(output)
 
 
+@pytest.fixture
+def withoutScanner(monkeypatch):
+    """
+    Act as if vocabulary-scanner (the optional [cefr] extra) is not installed: no
+    document reading, and passages fall back to the common-word picker.
+    """
+
+    monkeypatch.setattr(importVocabulary, "loadCEFRDictionary", lambda: None)
+    monkeypatch.setitem(sys.modules, "vocabulary_scanner.extractText", None)
+
+
 # ---------- Reading files ----------
 
 
@@ -88,7 +99,7 @@ def testReadCsvTakesFirstColumnEvenWithLineBreaksInCells(tmp_path):
 
 
 def testReadPdf(tmp_path):
-    pytest.importorskip("pypdf")
+    pytest.importorskip("vocabulary_scanner")
     path = tmp_path / "notes.pdf"
     makePDF(
         path, ["ambiguous - unclear\nreluctant - not willing", "hypothesis - an idea"]
@@ -104,39 +115,37 @@ def testReadPdf(tmp_path):
 
 
 def testScannedPdfNeedsOcr(tmp_path, monkeypatch):
-    pytest.importorskip("pypdf")
+    tesseractOCR = pytest.importorskip("vocabulary_scanner.tesseractOCR")
     path = tmp_path / "scan.pdf"
     makePDF(path, [""])
-    monkeypatch.setattr(importVocabulary, "isOCRAvailable", lambda: False)
+    monkeypatch.setattr(tesseractOCR, "isOCRAvailable", lambda: False)
 
     with pytest.raises(importVocabulary.FileImportError, match="looks scanned"):
         importVocabulary.readTextFromFile(str(path))
 
 
 def testScannedPdfPagesAreReadWithOcr(tmp_path, monkeypatch):
-    pytest.importorskip("pypdf")
+    tesseractOCR = pytest.importorskip("vocabulary_scanner.tesseractOCR")
     path = tmp_path / "mixed.pdf"
     makePDF(path, ["ambiguous - unclear", ""])
 
-    renderedPages = []
+    readPages = []
 
-    def fakeRender(pdfPath, pageIndexes):
-        renderedPages.extend(pageIndexes)
-        return ["page image"] * len(pageIndexes)
+    def fakeOCRPages(pdfPath, pageIndexes, dpi):
+        readPages.extend(pageIndexes)
+        return ["reluctant - not willing"] * len(pageIndexes)
 
-    monkeypatch.setattr(importVocabulary, "isOCRAvailable", lambda: True)
-    monkeypatch.setattr(importVocabulary, "renderPDFPages", fakeRender)
-    monkeypatch.setattr(
-        importVocabulary, "runOCR", lambda image: "reluctant - not willing"
-    )
+    monkeypatch.setattr(tesseractOCR, "isOCRAvailable", lambda: True)
+    monkeypatch.setattr(tesseractOCR, "ocrPDFPages", fakeOCRPages)
 
     text = importVocabulary.readTextFromFile(str(path))
 
-    assert renderedPages == [1]
+    assert readPages == [1]
     assert importVocabulary.extractWords(text) == ["ambiguous", "reluctant"]
 
 
 def testReadWordDocumentParagraphsAndTables(tmp_path):
+    pytest.importorskip("vocabulary_scanner")
     docx = pytest.importorskip("docx")
     path = tmp_path / "words.docx"
 
@@ -153,17 +162,36 @@ def testReadWordDocumentParagraphsAndTables(tmp_path):
 
 
 def testReadImageUsesOcr(tmp_path, monkeypatch):
-    image = pytest.importorskip("PIL.Image")
+    tesseractOCR = pytest.importorskip("vocabulary_scanner.tesseractOCR")
     path = tmp_path / "scan.png"
-    image.new("RGB", (20, 20), "white").save(path)
-    monkeypatch.setattr(
-        importVocabulary, "runOCR", lambda picture: "ambiguous\nreluctant"
-    )
+    path.write_bytes(b"")
+    monkeypatch.setattr(tesseractOCR, "isOCRAvailable", lambda: True)
+    monkeypatch.setattr(tesseractOCR, "ocrImage", lambda image: "ambiguous\nreluctant")
 
     assert importVocabulary.readTextFromFile(str(path)) == "ambiguous\nreluctant"
 
 
+def testDocumentsWithoutTheScannerSayWhatToInstall(tmp_path, withoutScanner):
+    notes = tmp_path / "notes.pdf"
+    notes.write_bytes(b"x")
+    with pytest.raises(importVocabulary.FileImportError, match=r"\[cefr\]"):
+        importVocabulary.readTextFromFile(str(notes))
+
+    music = tmp_path / "song.mp3"
+    music.write_bytes(b"x")
+    with pytest.raises(
+        importVocabulary.FileImportError, match="Unsupported file type '.mp3'"
+    ):
+        importVocabulary.readTextFromFile(str(music))
+
+    words = tmp_path / "words.txt"
+    words.write_text("cat", encoding="utf-8")
+    assert importVocabulary.readTextFromFile(str(words)) == "cat"
+
+
 def testMissingAndUnsupportedFiles(tmp_path):
+    pytest.importorskip("vocabulary_scanner")
+
     with pytest.raises(importVocabulary.FileImportError, match="not found"):
         importVocabulary.readTextFromFile(str(tmp_path / "nothing.pdf"))
 
@@ -180,24 +208,48 @@ def testMissingAndUnsupportedFiles(tmp_path):
         importVocabulary.readTextFromFile(str(music))
 
 
-@pytest.mark.skipif(
-    importlib.util.find_spec("pytesseract") is not None,
-    reason="pytesseract is installed",
-)
-def testOcrWithoutPytesseractGivesInstallHint():
-    with pytest.raises(importVocabulary.FileImportError, match="ocr"):
-        importVocabulary.runOCR(None)
-
-
-def testFindTesseractUsesSetting(tmp_path, monkeypatch):
-    program = tmp_path / "tesseract.exe"
-    program.write_bytes(b"")
-    monkeypatch.setenv("TESSERACT_CMD", str(program))
-
-    assert importVocabulary.findTesseract() == str(program)
-
-
 # ---------- Finding words ----------
+
+
+def testPassageWordsArePickedByCEFRLevel():
+    pytest.importorskip("vocabulary_scanner")
+    text = (
+        "Scientists were reluctant to accept the hypothesis.\n"
+        "Mary said the results were ambiguous, "
+        "but other scientists disagreed with Mary."
+    )
+
+    # Only B2-C2, the same words vocabulary-scanner picks: not "accept" (A2) or
+    # "disagree" (B1), and no names.
+    assert importVocabulary.extractWords(text) == [
+        "reluctant",
+        "hypothesis",
+        "ambiguous",
+    ]
+
+
+def testPassagePhrasesAndBaseFormsArePicked():
+    pytest.importorskip("vocabulary_scanner")
+
+    assert importVocabulary.extractWords("Climate change is a real concern.") == [
+        "climate change"
+    ]
+    assert importVocabulary.extractWords(
+        "Their assumptions were wrong, so the plan failed."
+    ) == ["assumption"]
+
+
+def testWordLevels():
+    pytest.importorskip("vocabulary_scanner")
+
+    assert importVocabulary.wordLevels(["ambiguous", "climate change", "qwzx"]) == {
+        "ambiguous": "B2",
+        "climate change": "B2",
+    }
+
+
+def testWordLevelsWithoutScanner(withoutScanner):
+    assert importVocabulary.wordLevels(["ambiguous"]) == {}
 
 
 @pytest.mark.parametrize(
@@ -251,7 +303,7 @@ def testWordListIsDetected():
     )
 
 
-def testMarkdownFrontMatterAndLinksDoNotHideTheWords():
+def testMarkdownFrontMatterAndLinksDoNotHideTheWords(withoutScanner):
     text = (
         "---\n"
         "title: test\n"
@@ -270,7 +322,7 @@ def testMarkdownFrontMatterAndLinksDoNotHideTheWords():
     ]
 
 
-def testNoteLinesAreProseNotAWordList():
+def testNoteLinesAreProseNotAWordList(withoutScanner):
     text = (
         "Note: the seminar discussed sustainability.\n"
         "Example: biodiversity matters.\n"
@@ -288,7 +340,7 @@ def testNoteLinesAreProseNotAWordList():
     ]
 
 
-def testLinksAndEmailsLeaveNoWordFragments():
+def testLinksAndEmailsLeaveNoWordFragments(withoutScanner):
     text = (
         "Visit https://example.com today.\n"
         "Read www.test.org daily.\n"
@@ -298,7 +350,7 @@ def testLinksAndEmailsLeaveNoWordFragments():
     assert importVocabulary.extractWords(text) == ["visit", "daily", "email"]
 
 
-def testShortWordsComeFromAPassage():
+def testShortWordsComeFromAPassage(withoutScanner):
     assert importVocabulary.extractWords("The cat sat on the mat with a dog.") == [
         "cat",
         "sat",
@@ -307,7 +359,7 @@ def testShortWordsComeFromAPassage():
     ]
 
 
-def testContractionsDoNotLeaveWordStems():
+def testContractionsDoNotLeaveWordStems(withoutScanner):
     assert importVocabulary.extractWords(
         "I couldn't visit the museum; she isn't well."
     ) == ["visit", "museum"]
@@ -334,7 +386,7 @@ def testCleanTextRemovesFrontMatterLinksAndEmails():
     assert "See" in cleaned
 
 
-def testWordsFromPassageSkipsCommonWordsAndNames():
+def testWordsFromPassageSkipsCommonWordsAndNames(withoutScanner):
     text = (
         "Scientists were reluctant to accept the hypothesis.\n"
         "Mary said the results were ambiguous, "
@@ -523,6 +575,27 @@ def testRunImportLetsAiPickWordsFromAPassage(
 
     assert [eachCard.word for eachCard in cards] == ["reluctant"]
     assert "Added 1, skipped 0." in capsys.readouterr().out
+
+
+def testRunImportShowsTheCEFRLevelOfPassageWords(
+    monkeypatch, tmp_path, typeAnswers, capsys
+):
+    pytest.importorskip("vocabulary_scanner")
+    passage = tmp_path / "article.txt"
+    passage.write_text(
+        "The ending of the story was ambiguous, and many readers were reluctant "
+        "to guess what happened next.",
+        encoding="utf-8",
+    )
+    typeAnswers([str(passage), "n"])
+
+    importVocabulary.importVocabulary([], str(tmp_path / "deck.json"))
+
+    out = capsys.readouterr().out
+    assert "1. ambiguous (B2)" in out
+    assert "2. reluctant (B2)" in out
+    assert "3." not in out
+    assert "No words added." in out
 
 
 def testRunImportReportsFileErrors(tmp_path, typeAnswers, capsys):

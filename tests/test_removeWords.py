@@ -5,12 +5,13 @@ from word_flashcard_vocab_learner.flashCard import Card
 
 
 def makeDeck():
+    # Stability 20 days is box 5 (mastered), 3 days is box 2, 0 is a new card (box 1).
     return [
-        Card("banana", ["a fruit"], box=1),
-        Card("ambiguous", ["unclear"], box=5, correctCount=4),
-        Card("accept", ["take"], box=2),
-        Card("ice cream", ["a dessert"], box=1),
-        Card("ambition", ["a strong wish"], box=5),
+        Card("banana", ["a fruit"]),
+        Card("ambiguous", ["unclear"], stability=20, difficulty=3, correctCount=4),
+        Card("accept", ["take"], stability=3, difficulty=5),
+        Card("ice cream", ["a dessert"]),
+        Card("ambition", ["a strong wish"], stability=20, difficulty=4),
     ]
 
 

@@ -1,4 +1,5 @@
 import os
+import tempfile
 from datetime import datetime
 
 import pyperclip
@@ -12,7 +13,7 @@ YES_ANSWERS = ["yes", "y"]
 
 
 def getRecording(
-    seconds: int, sampleRate: int = 16000, outputDir: str = "recording"
+    seconds: int, sampleRate: int = 16000, outputDir: str | None = None
 ) -> str:
     """
     Record audio from the microphone for a specified duration and save it as a WAV file.
@@ -21,11 +22,11 @@ def getRecording(
             - seconds (int): Duration of the recording in seconds.
         Optional:
             - sampleRate (int): Sampling rate for the recording.
-            - outputDir (str): Folder to save the recording in (relative to the current
-              working directory).
+            - outputDir (str | None): Folder to save the recording in.
         Default:
             - sampleRate: 16000 Hz
-            - outputDir: "recording"
+            - outputDir: None (the system's temporary folder, since speechToText
+              deletes the recording once it is transcribed)
     Returns:
         str: Path of the saved WAV file.
     """
@@ -43,9 +44,11 @@ def getRecording(
         int(seconds * sampleRate), samplerate=sampleRate, channels=1, blocking=True
     )
 
+    outputDir = outputDir or tempfile.gettempdir()
     os.makedirs(outputDir, exist_ok=True)
     filePath = os.path.join(
-        outputDir, datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".wav"
+        outputDir,
+        "word_flashcard_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".wav",
     )
 
     print(

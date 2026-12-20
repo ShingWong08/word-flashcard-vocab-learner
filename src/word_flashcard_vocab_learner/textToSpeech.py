@@ -5,6 +5,7 @@ from datetime import datetime
 from elevenlabs.client import ElevenLabs
 from elevenlabs.play import play
 
+from word_flashcard_vocab_learner import cardDeck
 from word_flashcard_vocab_learner.chatColor import ChatColor
 
 
@@ -16,7 +17,7 @@ def textToSpeech(
     modelID: str = "eleven_flash_v2_5",
     outputFormat: str = "mp3_22050_32",
     autoPlay: bool = True,
-    outputDir: str = "audio_cache",
+    outputDir: str | None = None,
 ) -> str:
     """
     Convert text to speech using the ElevenLabs API, save it as an MP3 file, and
@@ -38,8 +39,7 @@ def textToSpeech(
             - outputFormat (str): Output audio format. Default is "mp3_22050_32".
             - autoPlay (bool): Whether to automatically play the audio after saving.
               Default is True.
-            - outputDir (str): Folder to save the audio in (relative to the current
-              working directory).
+            - outputDir (str | None): Folder to save the audio in.
         Default:
             - outputFileName: None
             - apiKey: ELEVENLABS_API_KEY from .env
@@ -47,7 +47,8 @@ def textToSpeech(
             - modelID: "eleven_flash_v2_5"
             - outputFormat: "mp3_22050_32"
             - autoPlay: True
-            - outputDir: "audio_cache"
+            - outputDir: None (audio_cache in the app folder, i.e.
+              ~/.word_flashcard/audio_cache)
     """
 
     if text is None or text.strip() == "":
@@ -73,6 +74,7 @@ def textToSpeech(
         output_format=outputFormat,
     )
 
+    outputDir = outputDir or os.path.join(cardDeck.appFolder(), "audio_cache")
     os.makedirs(outputDir, exist_ok=True)
 
     if outputFileName is None:

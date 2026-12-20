@@ -2,6 +2,9 @@ import importlib.util
 import os
 import re
 
+from word_flashcard_vocab_learner import cardDeck
+
+# Inside the app folder (see cardDeck.appFolder), like the deck.
 AUDIO_CACHE_DIR = os.path.join("audio_cache", "words")
 RECORD_SECONDS = 3
 SPEECH_MODULES = ["elevenlabs", "sounddevice", "soundfile", "pyperclip"]
@@ -12,8 +15,8 @@ NOT_FILE_NAME_CHARACTERS = re.compile(r"[^a-z0-9]+")
 def isSpeechAvailable() -> bool:
     """
     Return True when speech features can be used:
-    ELEVENLABS_API_KEY is set and the speech extra (pip install ".[speech]") is
-    installed.
+    ELEVENLABS_API_KEY is set and the speech extra
+    (pip install "word-flashcard-vocab-learner[speech]") is installed.
     """
 
     if not os.environ.get("ELEVENLABS_API_KEY"):
@@ -43,7 +46,7 @@ def audioFileName(word: str) -> str:
     return (safeName or "word") + ".mp3"
 
 
-def pronounce(word: str, cacheDir: str = AUDIO_CACHE_DIR) -> None:
+def pronounce(word: str, cacheDir: str | None = None) -> None:
     """
     Play the pronunciation of a word.
     The audio is generated with ElevenLabs only the first time; after that the saved
@@ -54,9 +57,9 @@ def pronounce(word: str, cacheDir: str = AUDIO_CACHE_DIR) -> None:
         Mandatory:
             - word (str): The word to pronounce.
         Optional:
-            - cacheDir (str): The folder for the saved audio files (see audioFileName),
-              relative to the current folder. Default: AUDIO_CACHE_DIR
-              ("audio_cache/words").
+            - cacheDir (str | None): The folder for the saved audio files (see
+              audioFileName). Default: None (AUDIO_CACHE_DIR in the app folder, i.e.
+              ~/.word_flashcard/audio_cache/words).
     Raises:
         Exception: Whatever goes wrong while generating or playing the audio, e.g. no
         ELEVENLABS_API_KEY, no internet, or ffplay not installed. The callers catch it
@@ -67,6 +70,7 @@ def pronounce(word: str, cacheDir: str = AUDIO_CACHE_DIR) -> None:
 
     from word_flashcard_vocab_learner.textToSpeech import textToSpeech
 
+    cacheDir = cacheDir or os.path.join(cardDeck.appFolder(), AUDIO_CACHE_DIR)
     fileName = audioFileName(word)
     filePath = os.path.join(cacheDir, fileName)
 

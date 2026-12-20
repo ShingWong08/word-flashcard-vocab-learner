@@ -5,6 +5,11 @@ import pytest
 
 from word_flashcard_vocab_learner import cardDeck
 
+try:
+    from vocabulary_scanner import connectWordNet
+except ImportError:  # the optional [cefr] extra is not installed
+    connectWordNet = None
+
 # Every LLM_* variable, with a fake value that enableAI fills in.
 LLM_TEST_SETTINGS = {
     "LLM_API_KEY": "test",
@@ -33,9 +38,17 @@ def enableAI(monkeypatch):
 @pytest.fixture(autouse=True)
 def isolateEnvironment(monkeypatch, tmp_path):
     """
-    Keep every test away from real API keys, the user's real deck and the project's
-    cache folders.
+    Keep every test away from real API keys, the user's real deck and caches (the
+    home folder becomes the test's folder), and the internet (vocabulary-scanner does
+    not download WordNet, so words are matched by their regular forms).
     """
+
+    if connectWordNet is not None:
+        monkeypatch.setattr(
+            connectWordNet,
+            "loadWordNet",
+            lambda downloadIfMissing=True: (None, None),
+        )
 
     for name in LLM_TEST_SETTINGS:
         monkeypatch.delenv(name, raising=False)
@@ -43,6 +56,9 @@ def isolateEnvironment(monkeypatch, tmp_path):
     monkeypatch.delenv("TESSERACT_CMD", raising=False)
     monkeypatch.setenv("COLUMNS", "80")
     monkeypatch.setenv("WORD_FLASHCARD_DECK", str(tmp_path / "deck.json"))
+    # expanduser reads USERPROFILE on Windows and HOME elsewhere.
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.chdir(tmp_path)
 
 

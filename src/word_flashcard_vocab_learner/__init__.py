@@ -1,6 +1,6 @@
 """A lightweight CLI flashcard tool for vocabulary learning and review."""
 
-__version__ = "0.1.7"
+__version__ = "0.2.0"
 
 import os
 from datetime import date
@@ -12,9 +12,9 @@ from word_flashcard_vocab_learner import (
     cardDeck,
     connectFreeDictionaryAPI,
     exportDeckToCSV,
+    fsrsScheduler,
     genAITutor,
     importVocabulary,
-    leitnerScheduler,
     removeWords,
     reviewCards,
     showProgress,
@@ -556,7 +556,7 @@ def askReviewMode() -> str | None:
     if not speechHelper.isSpeechAvailable():
         missingModes.append(
             "Listening, Speaking: set ELEVENLABS_API_KEY and run  "
-            'pip install ".[speech]"'
+            'pip install "word-flashcard-vocab-learner[speech]"'
         )
     missingAI = genAITutor.missingAISettings()
     if missingAI:
@@ -700,7 +700,7 @@ def showDeck(cards: list[Card], deckPath: str) -> None:
         pageCards = sortedCards[pageStart : pageStart + DECK_PAGE_SIZE]
 
         for index, eachCard in enumerate(pageCards, start=pageStart + 1):
-            isDue = leitnerScheduler.isDue(eachCard, today)
+            isDue = fsrsScheduler.isDue(eachCard, today)
             score = f"{eachCard.correctCount}/{eachCard.timesReviewed()}"
             word = terminalDisplay.truncateText(eachCard.word, wordWidth)
             number = ChatColor.paint(f"{index:>{numberWidth}}", ChatColor.DARK_GRAY)

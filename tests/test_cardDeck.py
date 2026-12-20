@@ -173,7 +173,8 @@ def testCardChangedHereWinsOverTheFileCopy(tmp_path):
         path, [makeCard("cat", nextReview="2026-11-18"), makeCard("dog")]
     )
 
-    cardDeck.findCard(cards, "cat").box = 3
+    cat = cardDeck.findCard(cards, "cat")
+    cat.stability, cat.difficulty = 5.0, 5.0
     cardDeck.saveDeck(cards, path)
 
     savedCat = cardDeck.findCard(cardDeck.loadDeck(path), "cat")

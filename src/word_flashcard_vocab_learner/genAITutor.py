@@ -3,8 +3,10 @@ import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 
+from word_flashcard_vocab_learner import cardDeck
 from word_flashcard_vocab_learner.connectGenAI import connectGenAI
 
+# Inside the app folder (see cardDeck.appFolder), like the deck.
 TRANSLATION_CACHE_DIR = "translation_cache"
 TRANSLATION_CACHE_FILE = "zh-TW.json"
 MAX_TRANSLATION_LENGTH = 40
@@ -195,29 +197,39 @@ def saveTranslationCache(cache: dict, cachePath: str) -> None:
         cacheFile.write(json.dumps(cache, ensure_ascii=False, indent=2))
 
 
+def translationCacheFolder() -> str:
+    """
+    Return the folder of the translation cache, e.g.
+    ~/.word_flashcard/translation_cache (see cardDeck.appFolder).
+    """
+
+    return os.path.join(cardDeck.appFolder(), TRANSLATION_CACHE_DIR)
+
+
 def translateWord(
     word: str,
     definition: str = "",
-    cacheDir: str = TRANSLATION_CACHE_DIR,
+    cacheDir: str | None = None,
     cacheFile: str = TRANSLATION_CACHE_FILE,
 ) -> str:
     """
     Translate an English word into Traditional Chinese with the LLM.
-    Translations are saved in translation_cache/zh-TW.json, so each word is only sent to
-    the API once.
+    Translations are saved in ~/.word_flashcard/translation_cache/zh-TW.json, so each
+    word is only sent to the API once.
     Parameters:
         Mandatory:
             - word (str): The English word.
         Optional:
             - definition (str): The English definition, so the right meaning is
               translated.
-            - cacheDir (str): Folder for the translation cache.
+            - cacheDir (str | None): Folder for the translation cache. Default: None
+              (translation_cache in the app folder, see translationCacheFolder).
             - cacheFile (str): File name of the translation cache.
     Returns:
         str: The translation, or "" if the model gave no answer.
     """
 
-    cachePath = os.path.join(cacheDir, cacheFile)
+    cachePath = os.path.join(cacheDir or translationCacheFolder(), cacheFile)
     cache = loadTranslationCache(cachePath)
     key = word.strip().lower()
 
@@ -311,7 +323,7 @@ def translateBatch(pairs: list[tuple[str, str]]) -> dict[str, str]:
 
 def translateWords(
     pairs: list[tuple[str, str]],
-    cacheDir: str = TRANSLATION_CACHE_DIR,
+    cacheDir: str | None = None,
     cacheFile: str = TRANSLATION_CACHE_FILE,
 ) -> dict[str, str]:
     """
@@ -326,14 +338,15 @@ def translateWords(
             - pairs (list[tuple[str, str]]): (word, English definition) for each word.
               The definition makes sure the right meaning is translated; it can be "".
         Optional:
-            - cacheDir (str): Folder for the translation cache.
+            - cacheDir (str | None): Folder for the translation cache. Default: None
+              (translation_cache in the app folder, see translationCacheFolder).
             - cacheFile (str): File name of the translation cache.
     Returns:
         dict[str, str]: {word in lowercase: translation}. A word the model did not
         translate, or whose batch failed (e.g. no internet), is left out.
     """
 
-    cachePath = os.path.join(cacheDir, cacheFile)
+    cachePath = os.path.join(cacheDir or translationCacheFolder(), cacheFile)
     cache = loadTranslationCache(cachePath)
 
     translations = {}

@@ -3,10 +3,13 @@ import os
 import shutil
 from datetime import date
 
-from word_flashcard_vocab_learner import leitnerScheduler
+from word_flashcard_vocab_learner import fsrsScheduler
 from word_flashcard_vocab_learner.flashCard import Card
 
 DECK_PATH_ENV = "WORD_FLASHCARD_DECK"
+# The folder in the home folder for the deck and the caches, so the app works the same
+# from any folder and leaves nothing behind in the folder it was started from.
+APP_FOLDER_NAME = ".word_flashcard"
 MERGE_NOTE = "Another window changed the deck, so both changes were kept."
 
 # Card data last read from or written to each deck file, keyed by _deckKey(path).
@@ -31,6 +34,16 @@ class DeckSaveError(Exception):
     """
 
 
+def appFolder() -> str:
+    """
+    Return the app's folder in the home folder, e.g. C:\\Users\\me\\.word_flashcard.
+    It holds the deck (unless WORD_FLASHCARD_DECK says otherwise), translation_cache
+    and audio_cache.
+    """
+
+    return os.path.join(os.path.expanduser("~"), APP_FOLDER_NAME)
+
+
 def defaultDeckPath() -> str:
     """
     Return where the deck is saved.
@@ -44,7 +57,7 @@ def defaultDeckPath() -> str:
         # instead of a path with both kinds of slash.
         return os.path.normpath(os.path.expanduser(customPath))
 
-    return os.path.join(os.path.expanduser("~"), ".word_flashcard", "deck.json")
+    return os.path.join(appFolder(), "deck.json")
 
 
 def loadDeck(path: str) -> list[Card]:
@@ -574,13 +587,13 @@ def getDueCards(cards: list[Card], today: date) -> list[Card]:
     Parameters:
         Mandatory:
             - cards (list[Card]): The deck.
-            - today (date): The day to check for (see leitnerScheduler.isDue). Cards
+            - today (date): The day to check for (see fsrsScheduler.isDue). Cards
               that are overdue, or whose date cannot be read, are due too.
     Returns:
         list[Card]: The due cards, in deck order.
     """
 
-    return [eachCard for eachCard in cards if leitnerScheduler.isDue(eachCard, today)]
+    return [eachCard for eachCard in cards if fsrsScheduler.isDue(eachCard, today)]
 
 
 def nextDueDate(cards: list[Card]) -> str | None:

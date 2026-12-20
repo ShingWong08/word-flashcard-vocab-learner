@@ -2,7 +2,7 @@ import fnmatch
 import re
 from collections import Counter
 
-from word_flashcard_vocab_learner import cardDeck, leitnerScheduler, terminalDisplay
+from word_flashcard_vocab_learner import cardDeck, fsrsScheduler, terminalDisplay
 from word_flashcard_vocab_learner.chatColor import ChatColor
 from word_flashcard_vocab_learner.flashCard import Card
 from word_flashcard_vocab_learner.terminalDisplay import plural
@@ -142,7 +142,7 @@ def selectByWord(word: str, numberedCards: list[Card]) -> tuple[list[Card], list
 
 def selectByBox(box: int, numberedCards: list[Card]) -> tuple[list[Card], list[str]]:
     """
-    Select every card in one Leitner box, e.g. for "box 1" or "mastered" (box 5).
+    Select every card in one box, e.g. for "box 1" or "mastered" (box 5).
 
     Parameters:
         Mandatory:
@@ -155,17 +155,13 @@ def selectByBox(box: int, numberedCards: list[Card]) -> tuple[list[Card], list[s
         exist or is empty.
     """
 
-    minBox = leitnerScheduler.MIN_BOX
-    maxBox = leitnerScheduler.MAX_BOX
+    minBox = fsrsScheduler.MIN_BOX
+    maxBox = fsrsScheduler.MAX_BOX
 
     if box < minBox or box > maxBox:
         return [], [f"There is no box {box}. Boxes go from {minBox} to {maxBox}."]
 
-    selected = [
-        eachCard
-        for eachCard in numberedCards
-        if leitnerScheduler.clampBox(eachCard.box) == box
-    ]
+    selected = [eachCard for eachCard in numberedCards if eachCard.box == box]
 
     if not selected:
         return [], [f"There are no cards in box {box}."]
@@ -194,7 +190,7 @@ def selectCards(answer: str, numberedCards: list[Card]) -> tuple[list[Card], lis
         return list(numberedCards), []
 
     if lowered in MASTERED_COMMANDS:
-        return selectByBox(leitnerScheduler.MAX_BOX, numberedCards)
+        return selectByBox(fsrsScheduler.MAX_BOX, numberedCards)
 
     boxMatch = BOX_COMMAND.fullmatch(lowered)
     if boxMatch is not None:
@@ -345,9 +341,7 @@ def printNumberedList(numberedCards: list[Card]) -> None:
     print(terminalDisplay.formatColumns(items))
     print()
 
-    boxCounts = Counter(
-        leitnerScheduler.clampBox(eachCard.box) for eachCard in numberedCards
-    )
+    boxCounts = Counter(eachCard.box for eachCard in numberedCards)
     boxTexts = ",  ".join(
         f"box {eachBox}: {boxCounts[eachBox]}" for eachBox in sorted(boxCounts)
     )

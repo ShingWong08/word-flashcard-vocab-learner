@@ -40,8 +40,9 @@ classifiers = [
     "Topic :: Education",
 ]
 
-# Packages that are always installed with the app (pip install .). They are enough to
-# look up words, keep the deck and review in Meaning and Spelling modes.
+# Packages that are always installed with the app (pip install
+# word-flashcard-vocab-learner). They are enough to look up words, keep the deck,
+# import text and CSV files, and review in Meaning and Spelling modes.
 dependencies = [
     # HTTP requests: the dictionary lookups in connectFreeDictionaryAPI, and the
     # requests-based LLM client in connectGenAIRequest.
@@ -57,7 +58,8 @@ dependencies = [
 ]
 
 # Optional features, installed only when asked for. Install one group with
-# pip install ".[speech]", or several at once with pip install ".[speech,documents]".
+# pip install "word-flashcard-vocab-learner[speech]", or several at once with
+# pip install "word-flashcard-vocab-learner[speech,cefr]".
 [project.optional-dependencies]
 # Speech: pronunciation and the Listening and Speaking review modes, using ElevenLabs
 # text-to-speech and speech-to-text. Also needs ELEVENLABS_API_KEY in .env.
@@ -72,30 +74,31 @@ speech = [
     "soundfile",
     "pyperclip",
 ]
-# Documents: import vocabulary from PDF and Word files.
-#   - pypdf:       reads the text of every page of a PDF file.
-#   - python-docx: reads the paragraphs and tables of a Word (.docx) file.
-# Old Word .doc files are not supported; save them as .docx first.
+# CEFR: the companion package vocabulary-scanner. "Import words from a file" then
+# reads PDF, Word (.docx), Excel (.xlsx) and HTML files too, and picks the B2-C2 words
+# of a passage by their CEFR level, the same words the scanner puts in its vocabulary
+# book. The first import downloads the WordNet data (for "ran" -> "run") if it is
+# missing. Old Word .doc files are not supported; save them as .docx first.
+cefr = [
+    "vocabulary-scanner>=0.3.0",
+]
+# The name of the same group in version 0.1, so its install command still works.
 documents = [
-    "pypdf",
-    "python-docx",
+    "vocabulary-scanner>=0.3.0",
 ]
-# OCR (optical character recognition): import vocabulary from photos, scans and
-# scanned PDF pages that contain pictures of text instead of real text.
-#   - pytesseract: runs the Tesseract OCR program from Python.
-#   - Pillow:      opens the image files.
-#   - pypdfium2:   turns scanned PDF pages into images, so OCR can read them.
-# Tesseract itself is a separate program that has to be installed as well. If it is
-# not on PATH, set TESSERACT_CMD in .env to the full path of tesseract.exe.
+# OCR (optical character recognition): everything in cefr, plus photos, scans and
+# scanned PDF pages, read with Tesseract OCR by vocabulary-scanner. Tesseract itself is
+# a separate program that has to be installed as well. If it is not on PATH, set
+# TESSERACT_CMD in .env to the full path of tesseract.exe.
 ocr = [
-    "pytesseract",
-    "Pillow",
-    "pypdfium2",
+    "vocabulary-scanner[ocr]>=0.3.0",
 ]
-# Development: pytest runs the tests in the tests/ folder (pip install ".[dev]", then
-# run pytest in the project folder).
+# Development: pytest runs the tests in the tests/ folder (pip install -e ".[dev]",
+# then run pytest in the project folder). vocabulary-scanner is here so the CEFR
+# import is tested too.
 dev = [
     "pytest",
+    "vocabulary-scanner>=0.3.0",
 ]
 
 [project.scripts]

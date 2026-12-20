@@ -14,14 +14,13 @@ python-dotenv
 # soundfile
 # pyperclip
 
-# Import words from PDF and Word (.docx) files.
-# pypdf
-# python-docx
+# Import words from PDF, Word (.docx), Excel (.xlsx) and HTML files, and pick the
+# B2-C2 words of a passage by their CEFR level (the companion package).
+# vocabulary-scanner>=0.3.0
 
-# Import words from photos and scanned pages (OCR). Also needs the Tesseract OCR program.
-# pytesseract
-# Pillow
-# pypdfium2
+# Or, to read photos and scanned pages (OCR) too, this line instead. Also needs the
+# Tesseract OCR program.
+# vocabulary-scanner[ocr]>=0.3.0
 
 # Run the tests.
 # pytest

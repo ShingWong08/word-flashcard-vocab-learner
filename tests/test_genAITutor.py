@@ -32,6 +32,15 @@ def testTranslateWordCallsAiAndSavesCache(monkeypatch, tmp_path):
     assert genAITutor.translateWord("ambiguous", cacheDir=str(tmp_path)) == "含糊不清"
 
 
+def testTranslationCacheIsInTheAppFolderNotTheCurrentFolder(monkeypatch, tmp_path):
+    # conftest makes tmp_path both the home folder and the current folder.
+    monkeypatch.setattr(genAITutor, "connectGenAI", lambda userMessage, **options: "貓")
+
+    assert genAITutor.translateWord("cat") == "貓"
+    assert (tmp_path / ".word_flashcard" / "translation_cache" / "zh-TW.json").exists()
+    assert not (tmp_path / "translation_cache").exists()
+
+
 def testTranslateWordReadsExistingCache(monkeypatch, tmp_path):
     (tmp_path / "zh-TW.json").write_text('{"cat": "貓"}', encoding="utf-8")
     monkeypatch.setattr(genAITutor, "connectGenAI", noAPICall)

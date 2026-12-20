@@ -8,13 +8,16 @@ from word_flashcard_vocab_learner.flashCard import Card
 TODAY = date(2026, 11, 18)
 
 
-def makeCard(word="cat", box=1):
+def makeCard(word="cat", stability=0.0):
+    # A stability of 5 days puts the card in box 3, last reviewed 5 days ago.
     return Card(
         word,
         [f"a {word} is an animal"],
         [[f"My {word}s are asleep."]],
         "",
-        box=box,
+        stability=stability,
+        difficulty=5.0 if stability else 0.0,
+        lastReview="2026-11-13" if stability else "",
         nextReview="2026-11-18",
     )
 
@@ -59,7 +62,7 @@ def testCluesDoNotShowTheWord():
 
 def testSpellingSessionUpdatesScheduleAndRetriesWrongCards(typeAnswers):
     cat = makeCard("cat")
-    dog = makeCard("dog", box=3)
+    dog = makeCard("dog", stability=5.0)
     saves = []
     prompts = typeAnswers(["cat", "dgo", "dog"])
 
@@ -103,7 +106,7 @@ def testQuittingStopsWithoutChanges(typeAnswers):
 
 
 def testPracticeDoesNotChangeSchedule(typeAnswers):
-    card = makeCard(box=3)
+    card = makeCard(stability=5.0)
     typeAnswers(["cat"])
 
     summary = reviewCards.reviewCards(

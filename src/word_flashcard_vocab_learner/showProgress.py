@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from word_flashcard_vocab_learner import leitnerScheduler, terminalDisplay
+from word_flashcard_vocab_learner import fsrsScheduler, terminalDisplay
 from word_flashcard_vocab_learner.chatColor import ChatColor
 from word_flashcard_vocab_learner.flashCard import Card
 
@@ -25,30 +25,53 @@ def countDueWithin(cards: list[Card], today: date, days: int) -> int:
     """
 
     lastDay = today + timedelta(days=days)
-    return sum(leitnerScheduler.isDue(eachCard, lastDay) for eachCard in cards)
+    return sum(fsrsScheduler.isDue(eachCard, lastDay) for eachCard in cards)
 
 
 def countByBox(cards: list[Card]) -> dict[int, int]:
     """
-    Return how many cards are in each Leitner box, e.g. {1: 4, 2: 1, 3: 0, 4: 0, 5: 2}.
+    Return how many cards are in each box, e.g. {1: 4, 2: 1, 3: 0, 4: 0, 5: 2}.
 
     Parameters:
         Mandatory:
-            - cards (list[Card]): The deck. A box outside 1-5 (from a hand-edited deck)
-              is counted in the nearest box (see leitnerScheduler.clampBox).
+            - cards (list[Card]): The deck.
     Returns:
         dict[int, int]: {box: number of cards} for every box from 1 to 5, in order,
         including the empty ones.
     """
 
-    counts = dict.fromkeys(
-        range(leitnerScheduler.MIN_BOX, leitnerScheduler.MAX_BOX + 1), 0
-    )
+    counts = dict.fromkeys(range(fsrsScheduler.MIN_BOX, fsrsScheduler.MAX_BOX + 1), 0)
 
     for eachCard in cards:
-        counts[leitnerScheduler.clampBox(eachCard.box)] += 1
+        counts[eachCard.box] += 1
 
     return counts
+
+
+def describeBox(box: int) -> str:
+    """
+    How long the words of a box are remembered (their stability), for the chart.
+
+    Parameters:
+        Mandatory:
+            - box (int): The box, from 1 to 5.
+    Returns:
+        str: "under 2 days" for box 1, "2-3 days", "4-6 days", "7-13 days", and
+        "14+ days" for box 5.
+    """
+
+    starts = (0, *fsrsScheduler.BOX_STABILITY_DAYS)
+    start = starts[box - fsrsScheduler.MIN_BOX]
+
+    if box == fsrsScheduler.MAX_BOX:
+        return f"{start}+ days"
+
+    end = starts[box - fsrsScheduler.MIN_BOX + 1]
+
+    if start == 0:
+        return f"under {end} days"
+
+    return f"{start}-{end - 1} days"
 
 
 def calculateStats(cards: list[Card], today: date) -> dict:
@@ -78,7 +101,7 @@ def calculateStats(cards: list[Card], today: date) -> dict:
         "words": len(cards),
         "dueToday": countDueWithin(cards, today, 0),
         "dueThisWeek": countDueWithin(cards, today, WEEK_DAYS - 1),
-        "mastered": boxes[leitnerScheduler.MAX_BOX],
+        "mastered": boxes[fsrsScheduler.MAX_BOX],
         "neverReviewed": timesReviewed.count(0),
         "correct": sum(eachCard.correctCount for eachCard in cards),
         "reviewed": sum(timesReviewed),
@@ -183,17 +206,17 @@ def showProgress(cards: list[Card], today: date | None = None) -> None:
         print(terminalDisplay.labelLine(label, value, 16))
 
     print()
-    print(ChatColor.paint("  Cards per box", ChatColor.BOLD))
+    print(
+        ChatColor.paint(
+            "  Cards per box (how long they are remembered)", ChatColor.BOLD
+        )
+    )
     print()
 
     largestCount = max(stats["boxes"].values())
     countWidth = len(str(largestCount))
 
-    intervals = leitnerScheduler.INTERVAL_DAYS
-    waitTexts = {
-        eachBox: f"(every {terminalDisplay.plural(intervals[eachBox], 'day')})"
-        for eachBox in stats["boxes"]
-    }
+    waitTexts = {eachBox: f"({describeBox(eachBox)})" for eachBox in stats["boxes"]}
     waitWidth = max(map(len, waitTexts.values()))
 
     for eachBox, eachCount in stats["boxes"].items():

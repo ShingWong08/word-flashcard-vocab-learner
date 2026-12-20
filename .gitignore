@@ -12,9 +12,12 @@ __pycache__/
 # Build output (flit build)
 dist/
 
-# Generated audio
+# Made by version 0.1, which kept recordings and caches in the folder it was started
+# from. Version 0.2 keeps the caches in ~/.word_flashcard and recordings in the
+# system's temporary folder.
 recording/
 audio_cache/
-
-# Generated translations
 translation_cache/
+
+# The review data that benchmark/compareSchedulers.py downloads
+benchmark/data/

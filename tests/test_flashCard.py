@@ -34,14 +34,17 @@ def testToDictAndFromDictRoundTrip():
         ["a small animal"],
         [["The cat sat."]],
         "貓",
-        3,
-        "2026-12-01",
-        4,
-        1,
-        "2026-11-01",
+        stability=5.5,
+        difficulty=4.2,
+        lastReview="2026-11-26",
+        nextReview="2026-12-01",
+        correctCount=4,
+        wrongCount=1,
+        addedOn="2026-11-01",
     )
 
     assert Card.fromDict(card.toDict()) == card
+    assert "box" not in card.toDict()
 
 
 def testFromDictIgnoresUnknownKeysAndFillsDefaults():
@@ -83,6 +86,43 @@ def testFromDictRepairsMissingOrWrongValues():
 def testFromDictKeepsTheBoxInsideOneToFive():
     assert Card.fromDict({"word": "cat", "definitions": [], "box": 0}).box == 1
     assert Card.fromDict({"word": "cat", "definitions": [], "box": 9}).box == 5
+
+
+def testFromDictMovesAnOldLeitnerCardToFSRS():
+    card = Card.fromDict(
+        {
+            "word": "cat",
+            "definitions": [],
+            "box": 3,
+            "nextReview": "2026-12-05",
+            "correctCount": 3,
+            "wrongCount": 1,
+        }
+    )
+
+    # It stays in box 3: the old wait of box 3 (4 days) becomes its stability.
+    assert (card.box, card.stability, card.lastReview) == (3, 4.0, "2026-12-01")
+    assert 2 < card.difficulty < 6.5
+
+
+def testFromDictKeepsANeverReviewedOldCardNew():
+    card = Card.fromDict({"word": "cat", "definitions": [], "box": 1})
+
+    assert (card.stability, card.difficulty, card.lastReview) == (0.0, 0.0, "")
+
+
+def testFromDictRepairsTheMemoryState():
+    def load(**values):
+        return Card.fromDict(
+            {"word": "cat", "definitions": [], "nextReview": "2026-12-05", **values}
+        )
+
+    assert load(stability=-3, difficulty=4).stability == 0.0
+    assert load(stability="3", difficulty=99).difficulty == 10.0
+    assert load(stability=3, difficulty=5, lastReview="soon").lastReview == (
+        "2026-12-02"
+    )
+    assert load(stability=True, difficulty=5).stability == 0.0
 
 
 def testFromDictNeedsAWord():

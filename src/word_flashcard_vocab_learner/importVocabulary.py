@@ -1,10 +1,10 @@
 import csv
+import functools
 import importlib.util
 import io
 import locale
 import os
 import re
-import shutil
 from concurrent.futures import ThreadPoolExecutor
 
 import requests
@@ -21,9 +21,11 @@ from word_flashcard_vocab_learner.userInput import ask, askYesNo, isQuit
 
 TEXT_EXTENSIONS = [".txt", ".md", ".csv", ".tsv"]
 CSV_DELIMITERS = {".csv": ",", ".tsv": "\t"}
-PDF_EXTENSIONS = [".pdf"]
-WORD_EXTENSIONS = [".docx"]
+# Read by vocabulary-scanner (the optional [cefr] extra), which also reads scans with
+# Tesseract OCR. Only used to tell a missing extra from a file type nothing can read.
+DOCUMENT_EXTENSIONS = [".pdf", ".docx", ".xlsx", ".html", ".htm"]
 IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".webp"]
+CEFR_EXTRA_HINT = 'pip install "word-flashcard-vocab-learner[cefr]"'
 
 # Column titles of a CSV file that mean "this column holds the Chinese translation"
 # (compared ignoring upper / lower case): the English titles, plus 中文 ("Chinese"),
@@ -48,18 +50,7 @@ MAX_IMPORT_WORDS = 100
 MAX_LOOKUP_REQUESTS = 8
 # "cat" and "dog" are vocabulary too; very common words are filtered by COMMON_WORDS.
 MIN_PASSAGE_WORD_LENGTH = 3
-# A page with less text than this is treated as a scanned page.
-MIN_PAGE_TEXT_LENGTH = 3
 WORD_LIST_SHARE = 0.7
-OCR_DPI = 300
-TESSERACT_ENV = "TESSERACT_CMD"
-WINDOWS_TESSERACT_PATH = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
-
-DOCUMENTS_EXTRA_HINT = 'pip install ".[documents]"'
-OCR_EXTRA_HINT = (
-    'pip install ".[ocr]" and install Tesseract OCR '
-    "(https://github.com/tesseract-ocr/tesseract)"
-)
 
 ENGLISH_WORD = r"[A-Za-z]+(?:['’-][A-Za-z]+)*"
 WORD = re.compile(ENGLISH_WORD)
@@ -223,20 +214,22 @@ def cleanPath(path: str) -> str:
 
 def readTextFromFile(path: str) -> str:
     """
-    Read all the text from a text, CSV, PDF, Word (.docx) or image file.
-    Scanned PDFs and images are read with OCR (Tesseract). The file extension decides
-    how the file is read (upper / lower case does not matter).
+    Read all the text from a text, CSV, PDF, Word (.docx), Excel (.xlsx), HTML or image
+    file. Text and CSV files are read here; the others by vocabulary-scanner (the
+    optional [cefr] extra), which reads scanned PDFs and images with Tesseract OCR. The
+    file extension decides how the file is read (upper / lower case does not matter).
 
     Parameters:
         Mandatory:
             - path (str): The file to read.
     Returns:
         str: The text of the file. For a CSV / TSV file, only its first column, one
-        cell per line (see readCSVFile).
+        cell per line (see readCSVFile). Table cells of Word and Excel files are
+        separated by tabs, one row per line.
     Raises:
         FileImportError: With a simple message for the user when the file does not
-        exist, has an unsupported type (including old .doc files), needs a library or
-        program that is not installed, or cannot be read.
+        exist, has an unsupported type (including old .doc files), needs the [cefr]
+        extra or OCR that is not installed, or cannot be read.
     """
 
     if not os.path.isfile(path):
@@ -250,25 +243,24 @@ def readTextFromFile(path: str) -> str:
     if extension in TEXT_EXTENSIONS:
         return readTextFile(path)
 
-    if extension in PDF_EXTENSIONS:
-        return readPDF(path)
+    try:
+        from vocabulary_scanner.extractText import TextExtractionError, extractText
+    except ImportError as error:
+        if extension in DOCUMENT_EXTENSIONS + IMAGE_EXTENSIONS:
+            raise FileImportError(
+                f"Reading {extension} files needs vocabulary-scanner: {CEFR_EXTRA_HINT}"
+            ) from error
 
-    if extension in WORD_EXTENSIONS:
-        return readWordDocument(path)
-
-    if extension in IMAGE_EXTENSIONS:
-        return readImage(path)
-
-    if extension == ".doc":
         raise FileImportError(
-            "Old Word .doc files are not supported. "
-            "Open the file in Word and save it as .docx."
-        )
+            f"Unsupported file type '{extension}'. "
+            f"Supported: {', '.join(TEXT_EXTENSIONS)}, and with {CEFR_EXTRA_HINT}: "
+            f"{', '.join(DOCUMENT_EXTENSIONS + IMAGE_EXTENSIONS)}"
+        ) from error
 
-    supported = TEXT_EXTENSIONS + PDF_EXTENSIONS + WORD_EXTENSIONS + IMAGE_EXTENSIONS
-    raise FileImportError(
-        f"Unsupported file type '{extension}'. Supported: {', '.join(supported)}"
-    )
+    try:
+        return extractText(path)
+    except TextExtractionError as error:
+        raise FileImportError(str(error)) from error
 
 
 def readTextFile(path: str) -> str:
@@ -417,227 +409,6 @@ def columnIndex(header: list[str], names: list[str], default: int) -> int:
     return next(
         (index for index, eachCell in enumerate(header) if eachCell in names), default
     )
-
-
-def readPDF(path: str) -> str:
-    """
-    Read the text of every page of a PDF.
-    Pages without text (scanned pages) are read with OCR when it is installed.
-    A PDF that is locked with an empty password is opened too.
-
-    Parameters:
-        Mandatory:
-            - path (str): The PDF file.
-    Returns:
-        str: The text of all pages, one page after another. Without OCR, a scanned page
-        in an otherwise normal PDF stays (almost) empty.
-    Raises:
-        FileImportError: When pypdf is not installed, the PDF cannot be read, or every
-        page is scanned and OCR is not installed.
-    """
-
-    try:
-        from pypdf import PdfReader
-    except ImportError as error:
-        raise FileImportError(
-            f"Reading PDF files needs: {DOCUMENTS_EXTRA_HINT}"
-        ) from error
-
-    try:
-        reader = PdfReader(path)
-
-        if reader.is_encrypted:
-            reader.decrypt("")
-
-        pageTexts = [eachPage.extract_text() or "" for eachPage in reader.pages]
-
-    except Exception as error:
-        raise FileImportError(f"Could not read the PDF: {error}") from error
-
-    scannedPages = [
-        index
-        for index, eachText in enumerate(pageTexts)
-        if len(eachText.strip()) < MIN_PAGE_TEXT_LENGTH
-    ]
-
-    if scannedPages:
-        if isOCRAvailable():
-            images = renderPDFPages(path, scannedPages)
-            for pageIndex, eachImage in zip(scannedPages, images):
-                pageTexts[pageIndex] = runOCR(eachImage)
-
-        elif len(scannedPages) == len(pageTexts):
-            raise FileImportError(
-                "This PDF looks scanned (it has no text). "
-                f"Reading it needs OCR: {OCR_EXTRA_HINT}"
-            )
-
-    return "\n".join(pageTexts)
-
-
-def readWordDocument(path: str) -> str:
-    """
-    Read the paragraphs and table cells of a Word (.docx) document.
-
-    Parameters:
-        Mandatory:
-            - path (str): The .docx file.
-    Returns:
-        str: Every paragraph on its own line, then every table row on its own line
-        with its cells separated by tabs (so "word<tab>meaning" tables read like a word
-        list).
-    Raises:
-        FileImportError: When python-docx is not installed or the file cannot be read.
-    """
-
-    try:
-        import docx
-    except ImportError as error:
-        raise FileImportError(
-            f"Reading Word files needs: {DOCUMENTS_EXTRA_HINT}"
-        ) from error
-
-    try:
-        document = docx.Document(path)
-    except Exception as error:
-        raise FileImportError(f"Could not read the Word document: {error}") from error
-
-    lines = [eachParagraph.text for eachParagraph in document.paragraphs]
-    lines += [
-        "\t".join(eachCell.text.strip() for eachCell in eachRow.cells)
-        for eachTable in document.tables
-        for eachRow in eachTable.rows
-    ]
-
-    return "\n".join(lines)
-
-
-def readImage(path: str) -> str:
-    """
-    Read the text in a photo or scan with OCR.
-
-    Parameters:
-        Mandatory:
-            - path (str): The image file (.png, .jpg, .jpeg, .bmp, .gif, .tif, .tiff or
-              .webp).
-    Returns:
-        str: The English text that Tesseract found in the image.
-    Raises:
-        FileImportError: When Pillow, pytesseract or Tesseract is not installed, the
-        image cannot be opened, or OCR fails.
-    """
-
-    try:
-        from PIL import Image
-    except ImportError as error:
-        raise FileImportError(f"Reading images needs: {OCR_EXTRA_HINT}") from error
-
-    try:
-        image = Image.open(path)
-    except Exception as error:
-        raise FileImportError(f"Could not open the image: {error}") from error
-
-    return runOCR(image)
-
-
-def findTesseract() -> str | None:
-    """
-    Find the Tesseract program: the TESSERACT_CMD setting, then PATH, then the usual
-    Windows install folder.
-    """
-
-    customPath = os.environ.get(TESSERACT_ENV)
-    if customPath and os.path.isfile(customPath):
-        return customPath
-
-    foundPath = shutil.which("tesseract")
-    if foundPath is not None:
-        return foundPath
-
-    if os.name == "nt" and os.path.isfile(WINDOWS_TESSERACT_PATH):
-        return WINDOWS_TESSERACT_PATH
-
-    return None
-
-
-def isOCRAvailable() -> bool:
-    """
-    Return True when pytesseract, Pillow and the Tesseract program are all installed.
-    """
-
-    hasModules = all(
-        importlib.util.find_spec(eachModule) is not None
-        for eachModule in ["pytesseract", "PIL"]
-    )
-    return hasModules and findTesseract() is not None
-
-
-def runOCR(image) -> str:
-    """
-    Read English text from a Pillow image with Tesseract.
-
-    Parameters:
-        Mandatory:
-            - image (PIL.Image.Image): The picture to read, e.g. an opened photo or a
-              rendered PDF page.
-    Returns:
-        str: The text that Tesseract found.
-    Raises:
-        FileImportError: When pytesseract is not installed, the Tesseract program
-        cannot be found (see findTesseract), or OCR fails.
-    """
-
-    try:
-        import pytesseract
-    except ImportError as error:
-        raise FileImportError(f"Reading scans needs OCR: {OCR_EXTRA_HINT}") from error
-
-    tesseractPath = findTesseract()
-    if tesseractPath is None:
-        raise FileImportError(
-            "Tesseract OCR is not installed or not found. Install it, "
-            f"or set {TESSERACT_ENV} in .env to the full path of tesseract.exe."
-        )
-
-    pytesseract.pytesseract.tesseract_cmd = tesseractPath
-
-    try:
-        return pytesseract.image_to_string(image, lang="eng")
-    except Exception as error:
-        raise FileImportError(f"OCR failed: {error}") from error
-
-
-def renderPDFPages(path: str, pageIndexes: list[int]) -> list:
-    """
-    Turn PDF pages into Pillow images so they can be read with OCR.
-    The pages are rendered at OCR_DPI (300 dots per inch), sharp enough for OCR.
-
-    Parameters:
-        Mandatory:
-            - path (str): The PDF file.
-            - pageIndexes (list[int]): The pages to render, counted from 0.
-    Returns:
-        list: One Pillow image per page, in the same order as pageIndexes.
-    Raises:
-        FileImportError: When pypdfium2 is not installed.
-    """
-
-    try:
-        import pypdfium2
-    except ImportError as error:
-        raise FileImportError(
-            f"Reading scanned PDFs needs: {OCR_EXTRA_HINT}"
-        ) from error
-
-    pdf = pypdfium2.PdfDocument(path)
-
-    try:
-        return [
-            pdf[eachIndex].render(scale=OCR_DPI / 72).to_pil()
-            for eachIndex in pageIndexes
-        ]
-    finally:
-        pdf.close()
 
 
 # ---------- Finding vocabulary in the text ----------
@@ -954,9 +725,9 @@ def removePlurals(words: list[str]) -> list[str]:
 
 def extractWords(text: str) -> list[str]:
     """
-    Find the vocabulary in some text: a word list gives one word per line,
-    a passage gives its less common words. Duplicates are removed (ignoring case), order
-    is kept.
+    Find the vocabulary in some text: a word list gives one word per line, a passage
+    gives its B2-C2 words and phrases (with vocabulary-scanner), or else its less
+    common words. Duplicates are removed (ignoring case), order is kept.
 
     Parameters:
         Mandatory:
@@ -964,7 +735,8 @@ def extractWords(text: str) -> list[str]:
     Returns:
         list[str]: The words found, each once, in the order they appear: the words of
         a word list as written (see wordsFromList), or the words of a passage in
-        lowercase (see wordsFromPassage). Can be empty.
+        lowercase (see wordsByLevel, or wordsFromPassage without vocabulary-scanner).
+        Can be empty.
     """
 
     text = cleanText(text)
@@ -972,7 +744,89 @@ def extractWords(text: str) -> list[str]:
     if looksLikeWordList(text):
         return uniqueWords(wordsFromList(text))
 
+    levelWords = wordsByLevel(text)
+    if levelWords is not None:
+        return levelWords
+
     return uniqueWords(wordsFromPassage(text))
+
+
+@functools.cache
+def loadCEFRDictionary() -> tuple | None:
+    """
+    Load vocabulary-scanner's CEFR dictionary and the WordNet lemmatizer, once per run.
+    The first time, WordNet is downloaded if it is missing (see
+    vocabulary_scanner.connectWordNet.loadWordNet).
+
+    Returns:
+        tuple | None: (dictionary, lemmatizer), where lemmatizer is None when WordNet
+        is not available (regular forms like "assumptions" are still matched). None
+        when vocabulary-scanner (the [cefr] extra) is not installed.
+    """
+
+    try:
+        from vocabulary_scanner import cefrDictionary, connectWordNet
+    except ImportError:
+        return None
+
+    lemmatizer, _ = connectWordNet.loadWordNet()
+    return cefrDictionary.CefrDictionary(), lemmatizer
+
+
+def wordsByLevel(text: str) -> list[str] | None:
+    """
+    Pick the words and phrases of a passage from B2 to C2, the same ones that
+    vocabulary-scanner puts in its vocabulary book for this text.
+
+    Parameters:
+        Mandatory:
+            - text (str): The passage.
+    Returns:
+        list[str] | None: The base forms ("assumptions" -> "assumption") in lowercase,
+        each once, sentence by sentence (the words of a sentence before its phrases).
+        None when vocabulary-scanner is not installed.
+    """
+
+    loaded = loadCEFRDictionary()
+    if loaded is None:
+        return None
+
+    from vocabulary_scanner.scanText import filterByLevel, scanText
+
+    dictionary, lemmatizer = loaded
+    entries = filterByLevel(scanText(text, dictionary, lemmatizer).entries)
+
+    return [eachEntry.word for eachEntry in entries.values()]
+
+
+def wordLevels(words: list[str]) -> dict[str, str]:
+    """
+    Find the CEFR level of each word or phrase, to show next to it on the import list.
+
+    Parameters:
+        Mandatory:
+            - words (list[str]): The words, e.g. from extractWords.
+    Returns:
+        dict[str, str]: {word: level} for the words in the CEFR dictionary, e.g.
+        ["ambiguous", "climate change", "qwzx"] -> {"ambiguous": "B2",
+        "climate change": "B2"}. Empty when vocabulary-scanner is not installed.
+    """
+
+    loaded = loadCEFRDictionary()
+    if loaded is None:
+        return {}
+
+    dictionary, lemmatizer = loaded
+    levels = {}
+
+    for eachWord in words:
+        hit = dictionary.lookupWord(eachWord, lemmatizer) or dictionary.lookupPhrase(
+            eachWord
+        )
+        if hit is not None:
+            levels[eachWord] = hit.level
+
+    return levels
 
 
 def uniqueWords(words: list[str]) -> list[str]:
@@ -1073,7 +927,10 @@ def parseSelection(answer: str, count: int) -> list[int] | None:
     return list(indexes)
 
 
-def askWhichWords(words: list[str]) -> list[str] | None:
+def askWhichWords(
+    words: list[str],
+    levels: dict[str, str] | None = None,
+) -> list[str] | None:
     """
     Show the found words in numbered columns and let the user choose which ones to add.
     An answer that is not valid is explained, and the question is asked again.
@@ -1081,15 +938,21 @@ def askWhichWords(words: list[str]) -> list[str] | None:
     Parameters:
         Mandatory:
             - words (list[str]): The words found in the file and not yet in the deck.
+        Optional:
+            - levels (dict[str, str] | None): {word: CEFR level} (see wordLevels),
+              shown after each word, e.g. "1. ambiguous (B2)".
+              Default: None (no levels shown).
     Returns:
         list[str] | None: The chosen words (see parseSelection), which can be empty for
         "none". None if the user wants to go back (q, Ctrl+C or Ctrl+Z / Ctrl+D).
     """
 
+    levels = levels or {}
     numberWidth = len(str(len(words)))
     wordWidth = terminalDisplay.MAX_WORD_COLUMN_WIDTH
     items = [
         f"{index:>{numberWidth}}. {terminalDisplay.truncateText(eachWord, wordWidth)}"
+        + (f" ({levels[eachWord]})" if eachWord in levels else "")
         for index, eachWord in enumerate(words, start=1)
     ]
 
@@ -1348,7 +1211,8 @@ def importVocabulary(cards: list[Card], deckPath: str) -> None:
     The "Import words from a file" screen: ask for a file, find the vocabulary in it,
     let the user choose words, and add them to the deck.
     Words already in the deck are hidden, and at most MAX_IMPORT_WORDS (100) words are
-    offered at once. Enter (or q) at the file question goes back to the main menu.
+    offered at once, with their CEFR level when vocabulary-scanner is installed. Enter
+    (or q) at the file question goes back to the main menu.
 
     Parameters:
         Mandatory:
@@ -1356,12 +1220,27 @@ def importVocabulary(cards: list[Card], deckPath: str) -> None:
             - deckPath (str): The deck file, saved once the words are added.
     """
 
-    print(
-        ChatColor.paint(
-            "Import words from a text, CSV, PDF, Word (.docx) or image file.",
-            ChatColor.DARK_GRAY,
+    if importlib.util.find_spec("vocabulary_scanner") is None:
+        print(
+            ChatColor.paint(
+                "Import words from a text (.txt, .md) or CSV file.", ChatColor.DARK_GRAY
+            )
         )
-    )
+        print(
+            ChatColor.paint(
+                f"Tip: {CEFR_EXTRA_HINT} to read PDF, Word, Excel and image files, "
+                "and to pick the B2-C2 words of a passage by their CEFR level.",
+                ChatColor.DARK_GRAY,
+            )
+        )
+    else:
+        print(
+            ChatColor.paint(
+                "Import words from a text, CSV, PDF, Word, Excel, HTML or image file. "
+                "From a passage, its B2-C2 words are picked by their CEFR level.",
+                ChatColor.DARK_GRAY,
+            )
+        )
     print(
         ChatColor.paint(
             "Tip: you can drag the file into this window to type its path.",
@@ -1424,7 +1303,7 @@ def importVocabulary(cards: list[Card], deckPath: str) -> None:
         print(ChatColor.paint("  (" + "; ".join(notes) + ")", ChatColor.DARK_GRAY))
         print()
 
-    selectedWords = askWhichWords(words)
+    selectedWords = askWhichWords(words, wordLevels(words))
     if not selectedWords:
         print(ChatColor.paint("No words added.", ChatColor.DARK_GRAY))
         return
